@@ -1,0 +1,52 @@
+{
+  "appId": "com.suvadu.photoviewer",
+  "productName": "Suvadu",
+  "copyright": "Copyright © 2026 Suvadu",
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**/*",
+    "!dist/models/**/*",
+    "!dist/assets/ort-wasm-*.wasm",
+    "dist-electron/**/*",
+    "package.json",
+    "!node_modules/**/*",
+    "node_modules/exifr/**/*"
+  ],
+  "extraResources": [
+    {
+      "from": "public/models",
+      "to": "models",
+      "filter": ["**/*"]
+    }
+  ],
+  "asar": true,
+  "win": {
+    "icon": "build/icon.png",
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Suvadu",
+    "artifactName": "${productName}-Setup-${version}.${ext}"
+  },
+  "portable": {
+    "artifactName": "${productName}-${version}-Portable.${ext}"
+  },
+  "compression": "normal"
+}

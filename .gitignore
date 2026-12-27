@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-electron/
+release/
+
+# Large binary ML artifacts (fetched via `npm run setup-models`)
+public/models/clip/vision_model_quantized.onnx
+public/models/ort/ort-wasm-simd-threaded.wasm
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.vscode/
+.idea/
+
+# Env / local secrets
+.env
+.env.*
