@@ -12,6 +12,7 @@ import {
   RotateCw,
   Star,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import { AlbumRecord, GroupMode, PhotoRecord } from '../../shared/types';
 import { baseName, formatMonthHeading, thumbUrl } from '../utils';
@@ -24,8 +25,10 @@ interface PhotoGridProps {
   selectedId: string | null;
   manualAlbums?: AlbumRecord[];
   activeAlbumId?: string | null;
+  activePersonId?: string | null;
   onAddPhotoToAlbum?: (albumId: string, photoId: string) => void;
   onRemovePhotoFromAlbum?: (albumId: string, photoId: string) => void;
+  onSetFeaturePhoto?: (personId: string, photoId: string) => void;
   onSelectPhoto: (id: string | null) => void;
   onOpenPhoto: (id: string) => void;
   onToggleFavorite: (id: string) => void;
@@ -199,8 +202,10 @@ export const PhotoGrid: React.FC<PhotoGridProps> = ({
   selectedId,
   manualAlbums = [],
   activeAlbumId = null,
+  activePersonId = null,
   onAddPhotoToAlbum,
   onRemovePhotoFromAlbum,
+  onSetFeaturePhoto,
   onSelectPhoto,
   onOpenPhoto,
   onToggleFavorite,
@@ -622,6 +627,18 @@ export const PhotoGrid: React.FC<PhotoGridProps> = ({
                 </div>
               )}
             </div>
+          )}
+          {activePersonId && onSetFeaturePhoto && (
+            <button
+              onClick={() => {
+                onSetFeaturePhoto(activePersonId, contextMenu.photo.id);
+                setContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-zinc-800 hover:text-amber-300 text-left cursor-pointer"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-amber-400" />
+              <span>Set as Feature Photo</span>
+            </button>
           )}
           {activeAlbumId && onRemovePhotoFromAlbum && (
             <button

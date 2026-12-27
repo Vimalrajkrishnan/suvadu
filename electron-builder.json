@@ -8,13 +8,17 @@
   },
   "files": [
     "dist/**/*",
+    "!**/*.map",
     "!dist/models/**/*",
     "!dist/assets/ort-wasm-*.wasm",
     "dist-electron/**/*",
+    "build/icon.png",
     "package.json",
     "!node_modules/**/*",
-    "node_modules/exifr/**/*"
+    "node_modules/exifr/**/*",
+    "node_modules/bytenode/**/*"
   ],
+  "afterPack": "scripts/after-pack.cjs",
   "extraResources": [
     {
       "from": "public/models",

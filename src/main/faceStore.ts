@@ -8,11 +8,14 @@ import {
   FaceOverlay,
   FacesSnapshot,
   PersonSummary,
+  SimilarPersonSuggestion,
 } from '../shared/types';
 
 // Euclidean distance threshold for ResNet-34 128-D face descriptors.
 // Same person is typically 0.30-0.50; different people are typically 0.60-0.90+.
 const MATCH_THRESHOLD = 0.50;
+// Wider threshold for interactive "Same or different person?" review suggestions
+const SUGGESTION_MAX_DIST = 0.72;
 
 interface StoredFace {
   id: string;
@@ -28,6 +31,7 @@ interface StoredPerson {
   name: string;
   coverFaceId: string | null;
   isHidden: boolean;
+  dob?: string;
   createdAt: number;
 }
 
@@ -36,6 +40,11 @@ interface PersistedFaces {
   people: StoredPerson[];
   faces: StoredFace[];
   scannedPhotoIds: string[];
+  dismissedPairs?: string[];
+}
+
+function pairKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
 function makeId(prefix: string): string {
@@ -78,6 +87,7 @@ class FaceStore {
   private peopleMap = new Map<string, StoredPerson>();
   private facesMap = new Map<string, StoredFace>();
   private scannedSet = new Set<string>();
+  private dismissedPairs = new Set<string>();
   private saveTimer: NodeJS.Timeout | null = null;
   private isDirty = false;
   private initialized = false;
@@ -112,6 +122,7 @@ class FaceStore {
       this.peopleMap.clear();
       this.facesMap.clear();
       this.scannedSet.clear();
+      this.dismissedPairs.clear();
 
       if (Array.isArray(parsed.people)) {
         for (const p of parsed.people) {
@@ -128,6 +139,13 @@ class FaceStore {
       if (Array.isArray(parsed.scannedPhotoIds)) {
         for (const pid of parsed.scannedPhotoIds) {
           if (pid) this.scannedSet.add(pid);
+        }
+      }
+      if (Array.isArray(parsed.dismissedPairs)) {
+        for (const pk of parsed.dismissedPairs) {
+          if (typeof pk === 'string' && pk.includes('|')) {
+            this.dismissedPairs.add(pk);
+          }
         }
       }
     } catch (err) {
@@ -160,6 +178,7 @@ class FaceStore {
         people: Array.from(this.peopleMap.values()),
         faces: Array.from(this.facesMap.values()),
         scannedPhotoIds: Array.from(this.scannedSet.values()),
+        dismissedPairs: Array.from(this.dismissedPairs.values()),
       };
       const tmp = `${this.storePath}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(data), 'utf-8');
@@ -317,8 +336,78 @@ class FaceStore {
       target.name = source.name;
     }
     this.peopleMap.delete(sourcePersonId);
+    // Clean up stale dismissed pairs referencing the deleted source person
+    for (const pk of Array.from(this.dismissedPairs)) {
+      if (pk.startsWith(`${sourcePersonId}|`) || pk.endsWith(`|${sourcePersonId}`)) {
+        this.dismissedPairs.delete(pk);
+      }
+    }
     this.scheduleSave(true);
     return this.getSnapshot();
+  }
+
+  dismissSimilarPair(personA: string, personB: string): boolean {
+    this.init();
+    if (!personA || !personB || personA === personB) return false;
+    this.dismissedPairs.add(pairKey(personA, personB));
+    this.scheduleSave(true);
+    return true;
+  }
+
+  getSimilarPeople(personId: string, limit = 16): SimilarPersonSuggestion[] {
+    this.init();
+    const targetPerson = this.peopleMap.get(personId);
+    if (!targetPerson) return [];
+
+    const facesByPerson = new Map<string, StoredFace[]>();
+    for (const f of this.facesMap.values()) {
+      if (!f.personId) continue;
+      let list = facesByPerson.get(f.personId);
+      if (!list) {
+        list = [];
+        facesByPerson.set(f.personId, list);
+      }
+      list.push(f);
+    }
+
+    const targetFaces = facesByPerson.get(personId);
+    if (!targetFaces || targetFaces.length === 0) return [];
+    const targetCentroid = computeCentroid(targetFaces);
+    if (!targetCentroid) return [];
+
+    const snap = this.getSnapshot();
+    const summaryById = new Map(snap.people.map((p) => [p.id, p]));
+    const suggestions: SimilarPersonSuggestion[] = [];
+
+    for (const [otherId, otherFaces] of facesByPerson.entries()) {
+      if (otherId === personId) continue;
+      const otherPerson = this.peopleMap.get(otherId);
+      if (!otherPerson || otherPerson.isHidden) continue;
+      // Only auto-suggest unnamed clusters; named people are already confirmed by the user
+      if (otherPerson.name && otherPerson.name.trim()) continue;
+      if (this.dismissedPairs.has(pairKey(personId, otherId))) continue;
+      const summary = summaryById.get(otherId);
+      if (!summary) continue;
+
+      const centroid = computeCentroid(otherFaces);
+      if (!centroid) continue;
+      const dist = euclideanDistance(targetCentroid, centroid);
+      if (dist <= SUGGESTION_MAX_DIST) {
+        // Convert distance (0.25..0.72) into a friendly 0..99% similarity indicator
+        const matchPct = Math.max(
+          1,
+          Math.min(99, Math.round((1 - Math.max(0, dist - 0.2) / 0.85) * 100))
+        );
+        suggestions.push({
+          person: summary,
+          distance: Math.round(dist * 1000) / 1000,
+          matchPct,
+        });
+      }
+    }
+
+    suggestions.sort((a, b) => a.distance - b.distance);
+    return suggestions.slice(0, limit);
   }
 
   setPersonHidden(personId: string, hidden: boolean): FacesSnapshot {
@@ -328,6 +417,31 @@ class FaceStore {
       person.isHidden = hidden;
       this.scheduleSave(true);
     }
+    return this.getSnapshot();
+  }
+
+  setPersonCoverFace(personId: string, faceId: string): FacesSnapshot {
+    this.init();
+    const person = this.peopleMap.get(personId);
+    const face = this.facesMap.get(faceId);
+    if (person && face && face.personId === personId) {
+      person.coverFaceId = faceId;
+      this.scheduleSave(true);
+    }
+    return this.getSnapshot();
+  }
+
+  setPersonDob(personId: string, dob: string | null): FacesSnapshot {
+    this.init();
+    const person = this.peopleMap.get(personId);
+    if (!person) return this.getSnapshot();
+    const trimmed = dob ? dob.trim() : '';
+    if (!trimmed) {
+      delete person.dob;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      person.dob = trimmed;
+    }
+    this.scheduleSave(true);
     return this.getSnapshot();
   }
 
@@ -376,6 +490,7 @@ class FaceStore {
     this.peopleMap.clear();
     this.facesMap.clear();
     this.scannedSet.clear();
+    this.dismissedPairs.clear();
     this.scheduleSave(true);
     return this.getSnapshot();
   }
@@ -435,6 +550,7 @@ class FaceStore {
           faceCount: flist.length,
           isHidden: p.isHidden,
           sampleFaceIds: sortedFaces.slice(0, 4).map((f) => f.id),
+          dob: p.dob,
           createdAt: p.createdAt,
         };
       })

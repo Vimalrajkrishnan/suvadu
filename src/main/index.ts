@@ -14,12 +14,14 @@ let mainWindow: BrowserWindow | null = null;
 registerSuvaduScheme();
 
 function createWindow(): void {
+  const iconPath = path.join(app.getAppPath(), 'build', 'icon.png');
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 920,
     minHeight: 600,
     title: 'Suvadu — Photo Viewer',
+    icon: iconPath,
     backgroundColor: '#09090b',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
@@ -34,8 +36,26 @@ function createWindow(): void {
       nodeIntegration: false,
       webSecurity: true,
       sandbox: true,
+      devTools: !app.isPackaged,
     },
   });
+
+  if (app.isPackaged) {
+    mainWindow.removeMenu();
+    mainWindow.webContents.on('devtools-opened', () => {
+      mainWindow?.webContents.closeDevTools();
+    });
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      const key = (input.key || '').toLowerCase();
+      if (
+        input.key === 'F12' ||
+        (input.control && input.shift && (key === 'i' || key === 'j' || key === 'c')) ||
+        (input.control && key === 'u')
+      ) {
+        event.preventDefault();
+      }
+    });
+  }
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();

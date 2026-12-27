@@ -98,6 +98,8 @@ export interface PersonSummary {
   isHidden: boolean;
   /** Up to 4 sample face IDs for quick preview */
   sampleFaceIds: string[];
+  /** Optional date of birth (YYYY-MM-DD) for exact age display & filtering */
+  dob?: string;
   createdAt: number;
 }
 
@@ -114,6 +116,12 @@ export interface FaceScanProgress {
   total: number;
   facesFound: number;
   currentFile: string;
+}
+
+export interface SimilarPersonSuggestion {
+  person: PersonSummary;
+  distance: number;
+  matchPct: number;
 }
 
 // --- Phase 4: Albums, Smart Albums, Duplicates & Editor Types ---
@@ -182,7 +190,11 @@ export interface SuvaduAPI {
   savePhotoFaces: (photoId: string, faces: DetectedFaceInput[]) => Promise<FacesSnapshot>;
   renamePerson: (personId: string, name: string) => Promise<FacesSnapshot>;
   mergePeople: (targetPersonId: string, sourcePersonId: string) => Promise<FacesSnapshot>;
+  getSimilarPeople: (personId: string) => Promise<SimilarPersonSuggestion[]>;
+  dismissSimilarPair: (personA: string, personB: string) => Promise<boolean>;
   setPersonHidden: (personId: string, hidden: boolean) => Promise<FacesSnapshot>;
+  setPersonCoverFace: (personId: string, faceId: string) => Promise<FacesSnapshot>;
+  setPersonDob: (personId: string, dob: string | null) => Promise<FacesSnapshot>;
   assignFaceToPerson: (faceId: string, personId: string | null, newPersonName?: string) => Promise<FacesSnapshot>;
   resetFaces: () => Promise<FacesSnapshot>;
 
@@ -208,6 +220,7 @@ export interface SuvaduAPI {
 
   getSystemPaths: () => Promise<SystemPaths>;
   toggleFullscreen: () => Promise<boolean>;
+  setFullscreen: (enabled: boolean) => Promise<boolean>;
   openExternal: (url: string) => Promise<void>;
 
   onScanProgress: (callback: (progress: ScanProgress) => void) => () => void;

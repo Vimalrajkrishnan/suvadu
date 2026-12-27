@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="build/icon.png" alt="Suvadu logo" width="96" height="96" />
+</p>
+
 # Suvadu — Offline Photo Viewer & Organizer
 
 > A lightweight, privacy-first Windows desktop photo manager inspired by classic **Google Picasa** and **Google Photos** — built with Electron, React, TypeScript, and Vite.

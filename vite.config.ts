@@ -7,6 +7,7 @@ import path from 'path';
 export default defineConfig({
   base: './',
   build: {
+    sourcemap: false,
     chunkSizeWarningLimit: 2000,
   },
   plugins: [
@@ -19,7 +20,7 @@ export default defineConfig({
         },
         vite: {
           build: {
-            sourcemap: true,
+            sourcemap: false,
             minify: true,
             outDir: 'dist-electron/main',
             rollupOptions: {
@@ -35,7 +36,7 @@ export default defineConfig({
         },
         vite: {
           build: {
-            sourcemap: true,
+            sourcemap: false,
             minify: true,
             outDir: 'dist-electron/preload',
           },

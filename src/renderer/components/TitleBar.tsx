@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft, FolderPlus, RefreshCw } from 'lucide-react';
+import logoUrl from '../assets/logo.png';
 
 interface TitleBarProps {
   isScanning: boolean;
@@ -34,9 +35,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <span className="hidden sm:inline">{backLabel ? backLabel : 'Back'}</span>
           </button>
         )}
-        <div className="w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-sm shrink-0">
-          <div className="w-2.5 h-2.5 rounded-[2px] border-[1.5px] border-zinc-950" />
-        </div>
+        <img
+          src={logoUrl}
+          alt="Suvadu"
+          draggable={false}
+          className="w-5 h-5 rounded-[5px] object-cover shadow-sm shrink-0"
+        />
         <span className="text-[13px] font-semibold tracking-tight text-zinc-100 shrink-0">
           Suvadu
         </span>

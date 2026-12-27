@@ -34,8 +34,16 @@ const api: SuvaduAPI = {
     ipcRenderer.invoke('people:rename', personId, name),
   mergePeople: (targetPersonId: string, sourcePersonId: string) =>
     ipcRenderer.invoke('people:merge', targetPersonId, sourcePersonId),
+  getSimilarPeople: (personId: string) =>
+    ipcRenderer.invoke('people:get-similar', personId),
+  dismissSimilarPair: (personA: string, personB: string) =>
+    ipcRenderer.invoke('people:dismiss-similar', personA, personB),
   setPersonHidden: (personId: string, hidden: boolean) =>
     ipcRenderer.invoke('people:set-hidden', personId, hidden),
+  setPersonCoverFace: (personId: string, faceId: string) =>
+    ipcRenderer.invoke('people:set-cover-face', personId, faceId),
+  setPersonDob: (personId: string, dob: string | null) =>
+    ipcRenderer.invoke('people:set-dob', personId, dob),
   assignFaceToPerson: (faceId: string, personId: string | null, newPersonName?: string) =>
     ipcRenderer.invoke('faces:assign', faceId, personId, newPersonName),
   resetFaces: () => ipcRenderer.invoke('faces:reset'),
@@ -72,6 +80,7 @@ const api: SuvaduAPI = {
 
   getSystemPaths: () => ipcRenderer.invoke('system:paths'),
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
+  setFullscreen: (enabled: boolean) => ipcRenderer.invoke('window:set-fullscreen', enabled),
   openExternal: (url: string) => ipcRenderer.invoke('system:open-external', url),
 
   onScanProgress: (callback: (progress: ScanProgress) => void) => {

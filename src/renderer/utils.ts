@@ -26,6 +26,46 @@ export function hasValidGps(
   );
 }
 
+/**
+ * Computes exact age between a YYYY-MM-DD birth date and a photo timestamp.
+ * Returns null if the photo predates the birth date or the DOB is invalid.
+ */
+export function calculateAgeAt(
+  dob: string | undefined,
+  timestampMs: number
+): { years: number; months: number; label: string } | null {
+  if (!dob || !timestampMs) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+  if (!match) return null;
+  const by = Number(match[1]);
+  const bm = Number(match[2]) - 1;
+  const bd = Number(match[3]);
+
+  const target = new Date(timestampMs);
+  if (isNaN(target.getTime())) return null;
+
+  let years = target.getFullYear() - by;
+  let months = target.getMonth() - bm;
+  if (target.getDate() < bd) {
+    months--;
+  }
+  if (months < 0) {
+    years--;
+    months += 12;
+  }
+  if (years < 0) return null;
+
+  let label: string;
+  if (years === 0) {
+    label = months <= 0 ? 'Newborn' : `${months} ${months === 1 ? 'mo' : 'mos'}`;
+  } else if (years < 6 && months > 0) {
+    label = `${years} ${years === 1 ? 'yr' : 'yrs'} ${months} ${months === 1 ? 'mo' : 'mos'}`;
+  } else {
+    label = `${years} ${years === 1 ? 'yr' : 'yrs'}`;
+  }
+  return { years, months, label };
+}
+
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];

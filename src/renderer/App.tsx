@@ -14,7 +14,7 @@ import {
   TagScanProgress,
   TagsSnapshot,
 } from '../shared/types';
-import { baseName, hasValidGps, isPathInFolder } from './utils';
+import { baseName, calculateAgeAt, hasValidGps, isPathInFolder } from './utils';
 import {
   matchesParsedSearch,
   matchesQuickChip,
@@ -28,6 +28,7 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar, SidebarFilter } from './components/Sidebar';
 import { Toolbar } from './components/Toolbar';
 import { MemoriesBanner } from './components/MemoriesBanner';
+import { SimilarPeopleBanner } from './components/SimilarPeopleBanner';
 import { PhotoGrid } from './components/PhotoGrid';
 import { PhotoViewer } from './components/PhotoViewer';
 import { PeopleView } from './components/PeopleView';
@@ -74,6 +75,7 @@ export default function App() {
   const [viewerContextIds, setViewerContextIds] = useState<string[] | null>(null);
   const [editingPhoto, setEditingPhoto] = useState<PhotoRecord | null>(null);
   const [mapFocus, setMapFocus] = useState<{ lat: number; lng: number; zoom?: number } | null>(null);
+  const [selectedAgeYear, setSelectedAgeYear] = useState<number | null>(null);
 
   // Navigation history stack so Back works across every view (People, Albums, Tags, Map, Folders, Viewer)
   interface NavEntry {
@@ -278,6 +280,14 @@ export default function App() {
 
   const parsedSearch = useMemo(() => parseSmartQuery(searchQuery), [searchQuery]);
 
+  const activePerson = useMemo(
+    () =>
+      filter.type === 'person'
+        ? facesSnap.people.find((p) => p.id === filter.id) ?? null
+        : null,
+    [filter, facesSnap.people]
+  );
+
   // Instant in-memory filter + smart search + sort
   const visiblePhotos = useMemo(() => {
     const filtered = photos.filter((p) => {
@@ -286,6 +296,10 @@ export default function App() {
       if (filter.type === 'person') {
         const pfaces = facesSnap.facesByPhoto[p.id];
         if (!pfaces || !pfaces.some((f) => f.personId === filter.id)) return false;
+        if (selectedAgeYear !== null && activePerson?.dob) {
+          const age = calculateAgeAt(activePerson.dob, p.dateTaken);
+          if (!age || age.years !== selectedAgeYear) return false;
+        }
       }
       if (filter.type === 'album' && activeAlbum) {
         if (activeAlbum.isSmart) {
@@ -328,6 +342,8 @@ export default function App() {
     filter,
     activeAlbum,
     activeAlbumPhotoSet,
+    activePerson?.dob,
+    selectedAgeYear,
     favoritesOnly,
     quickChip,
     searchQuery,
@@ -341,13 +357,18 @@ export default function App() {
     [photos, selectedId]
   );
 
-  const activePerson = useMemo(
-    () =>
-      filter.type === 'person'
-        ? facesSnap.people.find((p) => p.id === filter.id) ?? null
-        : null,
-    [filter, facesSnap.people]
-  );
+  const activePersonAllPhotos = useMemo(() => {
+    if (filter.type !== 'person') return [];
+    return photos.filter((p) => {
+      const pfaces = facesSnap.facesByPhoto[p.id];
+      return pfaces && pfaces.some((f) => f.personId === filter.id);
+    });
+  }, [filter, photos, facesSnap.facesByPhoto]);
+
+  // Reset age chip when leaving or switching person
+  useEffect(() => {
+    setSelectedAgeYear(null);
+  }, [filter.type, filter.type === 'person' ? filter.id : null]);
 
   const heading = useMemo(() => {
     if (filter.type === 'favorites') return 'Starred Photos';
@@ -458,6 +479,17 @@ export default function App() {
     setFacesSnap(snap);
   }, []);
 
+  const handleSetPersonDob = useCallback(
+    async (personId: string, dob: string | null) => {
+      if (!window.suvadu?.setPersonDob) return;
+      const snap = await window.suvadu.setPersonDob(personId, dob);
+      setFacesSnap(snap);
+      const person = snap.people.find((p) => p.id === personId);
+      showToast(dob ? `Saved date of birth for ${person?.name || 'person'}` : 'Cleared date of birth');
+    },
+    [showToast]
+  );
+
   const handleAssignFace = useCallback(
     async (faceId: string, personId: string | null, newPersonName?: string) => {
       if (!window.suvadu) return;
@@ -465,6 +497,29 @@ export default function App() {
       setFacesSnap(snap);
     },
     []
+  );
+
+  const handleSetFeatureFace = useCallback(
+    async (personId: string, faceId: string) => {
+      if (!window.suvadu?.setPersonCoverFace) return;
+      const snap = await window.suvadu.setPersonCoverFace(personId, faceId);
+      setFacesSnap(snap);
+      const person = snap.people.find((p) => p.id === personId);
+      showToast(`Updated feature photo for ${person?.name || 'person'}`);
+    },
+    [showToast]
+  );
+
+  const handleSetFeaturePhoto = useCallback(
+    async (personId: string, photoId: string) => {
+      const pFaces = (facesSnap.facesByPhoto[photoId] || []).filter(
+        (f) => f.personId === personId
+      );
+      if (pFaces.length === 0) return;
+      const best = [...pFaces].sort((a, b) => b.score - a.score)[0];
+      await handleSetFeatureFace(personId, best.id);
+    },
+    [facesSnap.facesByPhoto, handleSetFeatureFace]
   );
 
   // --- Phase 5: Offline Visual / Object Tagging ---
@@ -935,6 +990,19 @@ export default function App() {
               />
             )}
 
+            {filter.type === 'person' && activePerson && (
+              <SimilarPeopleBanner
+                person={activePerson}
+                allPeople={facesSnap.people}
+                personPhotos={activePersonAllPhotos}
+                selectedAgeYear={selectedAgeYear}
+                onSelectAgeYear={setSelectedAgeYear}
+                onSetDob={handleSetPersonDob}
+                onMerge={handleMergePeople}
+                onNotify={showToast}
+              />
+            )}
+
             <PhotoGrid
               photos={visiblePhotos}
               groupMode={groupMode}
@@ -942,11 +1010,15 @@ export default function App() {
               selectedId={selectedId}
               manualAlbums={manualAlbums}
               activeAlbumId={activeAlbum && !activeAlbum.isSmart ? activeAlbum.id : null}
+              activePersonId={filter.type === 'person' ? filter.id : null}
               onAddPhotoToAlbum={(albumId, photoId) =>
                 void handleAddPhotoToAlbum(albumId, photoId)
               }
               onRemovePhotoFromAlbum={(albumId, photoId) =>
                 void handleRemovePhotoFromAlbum(albumId, photoId)
+              }
+              onSetFeaturePhoto={(personId, photoId) =>
+                void handleSetFeaturePhoto(personId, photoId)
               }
               onSelectPhoto={setSelectedId}
               onOpenPhoto={(id) => {
@@ -1016,6 +1088,9 @@ export default function App() {
           onRenamePerson={(id, name) => void handleRenamePerson(id, name)}
           onAssignFace={(faceId, personId, newName) =>
             void handleAssignFace(faceId, personId, newName)
+          }
+          onSetFeatureFace={(personId, faceId) =>
+            void handleSetFeatureFace(personId, faceId)
           }
           onEdit={(photo) => {
             setEditingPhoto(photo);

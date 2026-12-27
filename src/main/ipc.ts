@@ -242,8 +242,24 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     return faceStore.mergePeople(targetPersonId, sourcePersonId);
   });
 
+  ipcMain.handle('people:get-similar', (_evt, personId: string) => {
+    return faceStore.getSimilarPeople(personId);
+  });
+
+  ipcMain.handle('people:dismiss-similar', (_evt, personA: string, personB: string) => {
+    return faceStore.dismissSimilarPair(personA, personB);
+  });
+
   ipcMain.handle('people:set-hidden', (_evt, personId: string, hidden: boolean) => {
     return faceStore.setPersonHidden(personId, hidden);
+  });
+
+  ipcMain.handle('people:set-cover-face', (_evt, personId: string, faceId: string) => {
+    return faceStore.setPersonCoverFace(personId, faceId);
+  });
+
+  ipcMain.handle('people:set-dob', (_evt, personId: string, dob: string | null) => {
+    return faceStore.setPersonDob(personId, dob);
   });
 
   ipcMain.handle(
@@ -271,6 +287,13 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     const next = !win.isFullScreen();
     win.setFullScreen(next);
     return next;
+  });
+
+  ipcMain.handle('window:set-fullscreen', (_evt, enabled: boolean) => {
+    const win = getMainWindow();
+    if (!win) return false;
+    win.setFullScreen(Boolean(enabled));
+    return win.isFullScreen();
   });
 
   ipcMain.handle('system:open-external', async (_evt, url: string) => {

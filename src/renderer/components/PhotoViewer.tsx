@@ -8,6 +8,7 @@ import {
   Info,
   MapPin,
   Maximize,
+  Minimize,
   Pause,
   Play,
   RotateCcw,
@@ -21,7 +22,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { FaceOverlay, PersonSummary, PhotoRecord } from '../../shared/types';
-import { formatBytes, formatDateFull, hasValidGps, photoUrl, thumbUrl } from '../utils';
+import { calculateAgeAt, faceUrl, formatBytes, formatDateFull, hasValidGps, photoUrl, thumbUrl } from '../utils';
 
 interface PhotoViewerProps {
   photos: PhotoRecord[];
@@ -40,6 +41,7 @@ interface PhotoViewerProps {
   onToggleFullscreen: () => void;
   onRenamePerson: (personId: string, name: string) => void;
   onAssignFace: (faceId: string, personId: string | null, newPersonName?: string) => void;
+  onSetFeatureFace?: (personId: string, faceId: string) => void;
   onEdit: (photo: PhotoRecord) => void;
   onShowOnMap?: (lat: number, lng: number) => void;
 }
@@ -64,6 +66,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
   onToggleFullscreen,
   onRenamePerson,
   onAssignFace,
+  onSetFeatureFace,
   onEdit,
   onShowOnMap,
 }) => {
@@ -83,10 +86,49 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
   const [editingFaceId, setEditingFaceId] = useState<string | null>(null);
   const [faceNameDraft, setFaceNameDraft] = useState('');
   const [isSlideshow, setIsSlideshow] = useState(false);
+  const [isImmersive, setIsImmersive] = useState(false);
+  const [hudVisible, setHudVisible] = useState(true);
+  const [hoverStrip, setHoverStrip] = useState(false);
+  const hudTimerRef = useRef<number | null>(null);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [loadError, setLoadError] = useState(false);
 
   const activeStripItemRef = useRef<HTMLButtonElement | null>(null);
+
+  const revealHud = useCallback(() => {
+    setHudVisible(true);
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    hudTimerRef.current = window.setTimeout(() => {
+      setHudVisible(false);
+    }, 2200);
+  }, []);
+
+  const enterImmersive = useCallback(() => {
+    setIsImmersive(true);
+    revealHud();
+    void window.suvadu?.setFullscreen?.(true);
+  }, [revealHud]);
+
+  const exitImmersive = useCallback(() => {
+    setIsImmersive(false);
+    setHoverStrip(false);
+    setHudVisible(true);
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    void window.suvadu?.setFullscreen?.(false);
+  }, []);
+
+  const toggleImmersive = useCallback(() => {
+    if (isImmersive) exitImmersive();
+    else enterImmersive();
+  }, [isImmersive, enterImmersive, exitImmersive]);
+
+  // Ensure OS fullscreen exits cleanly if viewer unmounts
+  useEffect(() => {
+    return () => {
+      if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+      void window.suvadu?.setFullscreen?.(false);
+    };
+  }, []);
 
   // Reset zoom/pan/error on photo change
   useEffect(() => {
@@ -156,6 +198,8 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
           setEditingFaceId(null);
         } else if (isSlideshow) {
           setIsSlideshow(false);
+        } else if (isImmersive) {
+          exitImmersive();
         } else {
           onClose();
         }
@@ -207,7 +251,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
         onTrash(photo.id);
       } else if (e.key === 'F11') {
         e.preventDefault();
-        onToggleFullscreen();
+        toggleImmersive();
       }
     };
 
@@ -216,6 +260,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
   }, [
     photo,
     isSlideshow,
+    isImmersive,
     editingFaceId,
     onClose,
     goPrev,
@@ -223,7 +268,8 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
     onToggleFavorite,
     onRotate,
     onTrash,
-    onToggleFullscreen,
+    toggleImmersive,
+    exitImmersive,
     onEdit,
   ]);
 
@@ -287,9 +333,22 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
       photo.focalLength
   );
 
+  // Silence unused prop lint if caller still passes onToggleFullscreen
+  void onToggleFullscreen;
+
   return (
-    <div className="fixed inset-0 z-40 bg-zinc-950 flex flex-col">
-      {/* Top viewer bar */}
+    <div
+      onMouseMove={() => {
+        if (isImmersive) revealHud();
+      }}
+      className={`fixed inset-0 z-40 flex flex-col ${
+        isImmersive
+          ? `bg-black ${!hudVisible && !hoverStrip && !showInfo && !editingFaceId ? 'cursor-none' : ''}`
+          : 'bg-zinc-950'
+      }`}
+    >
+      {/* Top viewer bar (hidden in Picasa Immersive Fullscreen) */}
+      {!isImmersive && (
       <div className="h-12 shrink-0 bg-zinc-900/95 border-b border-zinc-800/80 px-3 pr-[144px] flex items-center justify-between gap-4 app-drag">
         <div className="flex items-center gap-2.5 min-w-0 app-no-drag">
           <button
@@ -419,9 +478,9 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
           </button>
 
           <button
-            onClick={onToggleFullscreen}
-            title="Toggle fullscreen (F11)"
-            className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-300 hover:text-zinc-100 cursor-pointer"
+            onClick={toggleImmersive}
+            title="Picasa Fullscreen (F11)"
+            className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-300 hover:text-amber-300 cursor-pointer"
           >
             <Maximize className="w-4 h-4" />
           </button>
@@ -443,6 +502,21 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
           </button>
         </div>
       </div>
+      )}
+
+      {/* Subtle auto-hiding top-left caption in Picasa Fullscreen */}
+      {isImmersive && (
+        <div
+          className={`fixed top-4 left-4 z-50 px-3 py-1.5 rounded-lg bg-zinc-950/75 backdrop-blur-md border border-zinc-800/70 text-[12px] text-zinc-100 flex items-center gap-2.5 transition-opacity duration-300 pointer-events-none ${
+            hudVisible ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <span className="font-medium truncate max-w-[320px]">{photo.fileName}</span>
+          <span className="text-[11px] text-zinc-400 tabular-nums">
+            {currentIndex + 1} / {photos.length}
+          </span>
+        </div>
+      )}
 
       {/* Center stage + optional Info drawer */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
@@ -454,8 +528,10 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           onDoubleClick={handleDoubleClick}
-          className={`flex-1 flex items-center justify-center relative overflow-hidden bg-zinc-950 ${
-            zoom > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
+          className={`flex-1 flex items-center justify-center relative overflow-hidden ${
+            isImmersive ? 'bg-black' : 'bg-zinc-950'
+          } ${
+            zoom > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
           }`}
         >
           {loadError ? (
@@ -481,7 +557,9 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
                   setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
                 }}
                 onError={() => setLoadError(true)}
-                className="max-w-full max-h-[calc(100vh-122px)] object-contain select-none block"
+                className={`${
+                  isImmersive ? 'max-h-screen' : 'max-h-[calc(100vh-122px)]'
+                } max-w-full object-contain select-none block`}
               />
 
               {/* Interactive Picasa-style face bounding boxes & labels */}
@@ -545,6 +623,20 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
                               >
                                 Save
                               </button>
+                              {face.personId && onSetFeatureFace && (
+                                <button
+                                  type="button"
+                                  title="Use this face crop as the person's feature photo"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onSetFeatureFace(face.personId!, face.id);
+                                    setEditingFaceId(null);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-amber-300 text-[10px] whitespace-nowrap cursor-pointer"
+                                >
+                                  Feature
+                                </button>
+                              )}
                             </form>
                           ) : (
                             <button
@@ -714,6 +806,49 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
               </div>
             )}
 
+            {faces.length > 0 && (
+              <div className="pt-3 border-t border-zinc-800 space-y-2">
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                  People
+                </div>
+                <div className="space-y-1.5">
+                  {Array.from(
+                    new Map(
+                      faces
+                        .filter((f) => f.personId)
+                        .map((f) => [f.personId!, f])
+                    ).values()
+                  ).map((f) => {
+                    const p = people.find((x) => x.id === f.personId);
+                    const age = p?.dob ? calculateAgeAt(p.dob, photo.dateTaken) : null;
+                    return (
+                      <div key={f.id} className="flex items-center gap-2 text-[11px]">
+                        {p?.coverFaceId ? (
+                          <img
+                            src={faceUrl(p.coverFaceId)}
+                            alt=""
+                            className="w-6 h-6 rounded-full object-cover shrink-0 ring-1 ring-zinc-700"
+                          />
+                        ) : (
+                          <div className="w-6 h-6 rounded-full bg-zinc-800 shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-zinc-200 truncate">
+                            {p?.name || 'Unnamed'}
+                          </div>
+                          {age && (
+                            <div className="text-[10px] text-amber-300/90 tabular-nums">
+                              {age.label} in this photo
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {photoTags.length > 0 && (
               <div className="pt-3 border-t border-zinc-800 space-y-1.5">
                 <div className="text-[10px] uppercase tracking-wider text-zinc-500">
@@ -753,9 +888,160 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
         )}
       </div>
 
-      {/* Classic Picasa bottom filmstrip */}
-      {photos.length > 1 && (
-        <div className="h-[74px] shrink-0 bg-zinc-900/95 border-t border-zinc-800/80 flex items-center px-3 overflow-x-auto gap-1.5">
+      {/* Floating Picasa-style auto-hiding pill toolbar (only in Immersive Fullscreen) */}
+      {isImmersive && (
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-50 px-2.5 py-1.5 rounded-full bg-zinc-900/80 backdrop-blur-lg border border-zinc-700/70 shadow-2xl flex items-center gap-1 transition-all duration-300 ${
+            hoverStrip ? 'bottom-[86px]' : 'bottom-5'
+          } ${
+            hudVisible || hoverStrip || isSlideshow ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
+          }`}
+        >
+          <button
+            onClick={() => {
+              setIsSlideshow(false);
+              goPrev();
+            }}
+            disabled={currentIndex <= 0}
+            title="Previous (←)"
+            className="p-2 rounded-full hover:bg-zinc-800 text-zinc-200 disabled:opacity-30 cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setIsSlideshow((s) => !s)}
+            title={isSlideshow ? 'Pause Slideshow (Space)' : 'Play Slideshow (Space)'}
+            className={`p-2 rounded-full cursor-pointer ${
+              isSlideshow
+                ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
+                : 'bg-zinc-800 text-amber-300 hover:bg-zinc-700'
+            }`}
+          >
+            {isSlideshow ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={() => {
+              setIsSlideshow(false);
+              goNext();
+            }}
+            disabled={currentIndex >= photos.length - 1}
+            title="Next (→)"
+            className="p-2 rounded-full hover:bg-zinc-800 text-zinc-200 disabled:opacity-30 cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-zinc-700" />
+
+          <button
+            onClick={() => {
+              const next = Math.max(1, Number((zoom / 1.25).toFixed(2)));
+              setZoom(next);
+              if (next === 1) setPan({ x: 0, y: 0 });
+            }}
+            title="Zoom out (-)"
+            className="p-1.5 rounded-full hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <span className="text-[10px] tabular-nums text-zinc-300 min-w-[34px] text-center">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            onClick={() => setZoom((z) => Math.min(8, Number((z * 1.25).toFixed(2))))}
+            title="Zoom in (+)"
+            className="p-1.5 rounded-full hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-zinc-700" />
+
+          <button
+            onClick={() => onToggleFavorite(photo.id)}
+            title="Star (S)"
+            className={`p-1.5 rounded-full hover:bg-zinc-800 cursor-pointer ${
+              photo.isFavorite ? 'text-amber-400' : 'text-zinc-200'
+            }`}
+          >
+            <Star className={`w-4 h-4 ${photo.isFavorite ? 'fill-amber-400' : ''}`} />
+          </button>
+          <button
+            onClick={() => onRotate(photo.id, -90)}
+            title="Rotate Left (L)"
+            className="p-1.5 rounded-full hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => onRotate(photo.id, 90)}
+            title="Rotate Right (R)"
+            className="p-1.5 rounded-full hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+          >
+            <RotateCw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setShowFaces((s) => !s)}
+            title="Face tags (T)"
+            className={`p-1.5 rounded-full hover:bg-zinc-800 cursor-pointer ${
+              showFaces ? 'text-amber-300' : 'text-zinc-200'
+            }`}
+          >
+            <ScanFace className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setShowInfo((s) => !s)}
+            title="Details (I)"
+            className={`p-1.5 rounded-full hover:bg-zinc-800 cursor-pointer ${
+              showInfo ? 'text-amber-300' : 'text-zinc-200'
+            }`}
+          >
+            <Info className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              exitImmersive();
+              onEdit(photo);
+            }}
+            title="Edit (E)"
+            className="p-1.5 rounded-full hover:bg-zinc-800 text-zinc-200 cursor-pointer"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-zinc-700" />
+
+          <button
+            onClick={exitImmersive}
+            title="Exit Fullscreen (Esc / F11)"
+            className="px-2.5 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+          >
+            <Minimize className="w-3.5 h-3.5" />
+            <span>Exit</span>
+          </button>
+        </div>
+      )}
+
+      {/* Bottom hover trigger zone for auto-hiding filmstrip in Picasa Fullscreen */}
+      {isImmersive && photos.length > 1 && (
+        <div
+          onMouseEnter={() => setHoverStrip(true)}
+          className="fixed inset-x-0 bottom-0 h-5 z-40"
+        />
+      )}
+
+      {/* Classic Picasa bottom filmstrip (always visible normally; hover-reveal in Immersive Fullscreen) */}
+      {photos.length > 1 && (!isImmersive || hoverStrip) && (
+        <div
+          onMouseLeave={() => {
+            if (isImmersive) setHoverStrip(false);
+          }}
+          className={`h-[74px] shrink-0 flex items-center px-3 overflow-x-auto gap-1.5 ${
+            isImmersive
+              ? 'fixed inset-x-0 bottom-0 z-50 bg-zinc-950/90 backdrop-blur-md border-t border-zinc-800/80'
+              : 'bg-zinc-900/95 border-t border-zinc-800/80'
+          }`}
+        >
           <div className="flex items-center gap-1.5 mx-auto">
             {filmstripPhotos.map((item) => {
               const isActive = item.id === photo.id;
